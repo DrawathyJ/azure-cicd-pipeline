@@ -74,7 +74,13 @@ try {
         New-Item -ItemType Directory -Path "build" -Force | Out-Null
     }
     Copy-Item -Path "app/index.html" -Destination "build/index.html" -Force
-    Write-Success "Packaged artifact created: build/index.html"
+    if (Test-Path "app/assets") {
+        if (Test-Path "build/assets") {
+            Remove-Item -Path "build/assets" -Recurse -Force
+        }
+        Copy-Item -Path "app/assets" -Destination "build/assets" -Recurse -Force
+    }
+    Write-Success "Packaged artifacts created in build/"
 
     $fileHash = (Get-FileHash -Path "build/index.html" -Algorithm SHA256).Hash
     Write-Success "Artifact Fingerprint (SHA256): $fileHash"

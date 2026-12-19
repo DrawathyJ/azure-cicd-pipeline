@@ -50,8 +50,8 @@ Configured with `timestamps()` and `disableConcurrentBuilds()`:
 
 1. **Checkout** — pulls the latest repository commit via `checkout scm`.
 2. **Validate Website** — confirms `app/index.html` exists and contains valid HTML markup.
-3. **Package** — copies `app/index.html` into `build/index.html` and archives it with build fingerprinting.
-4. **Deploy to Azure VM** — gated behind `DEPLOY_TO_AZURE == 'true'`; injects SSH credentials (`azure-vm-ssh-key`), transfers `app/index.html` and `scripts/deploy.sh` via `scp`, and executes deployment remotely over `ssh`.
+3. **Package** — copies `app/index.html` and `app/assets/` into `build/` and archives them with build fingerprinting.
+4. **Deploy to Azure VM** — gated behind `DEPLOY_TO_AZURE == 'true'`; injects SSH credentials (`azure-vm-ssh-key`), transfers `app/index.html`, `app/assets/`, and `scripts/deploy.sh` via `scp`, and executes deployment remotely over `ssh`.
 
 ## Security Guardrails
 
@@ -129,7 +129,7 @@ terraform destroy
 
 This repository serves an HTTP static frontend (`app/index.html`, a CloudOps dashboard UI) to demonstrate end-to-end IaC and CI/CD automation rather than a production-hardened application.
 
-- [ ] Copy `app/assets/` alongside `app/index.html` in `Jenkinsfile`, `deploy-azure.ps1`, and `scripts/deploy.sh` so `assets/hero.jpg` is deployed to Nginx
+- [x] Copy `app/assets/` alongside `app/index.html` in `Jenkinsfile`, `deploy-azure.ps1`, `run-pipeline.ps1`, and `scripts/deploy.sh` so `assets/hero.jpg` is deployed to Nginx
 - [ ] Add HTTPS/TLS termination (e.g., Let's Encrypt / reverse proxy) and remove public HTTP exposure where unnecessary
 - [ ] Store Terraform state in a remote backend (Azure Storage) instead of local state
 - [ ] Move the hardcoded example IP out of the summary output in `run-pipeline.ps1`

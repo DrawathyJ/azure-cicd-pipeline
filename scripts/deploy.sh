@@ -10,6 +10,10 @@ fi
 
 sudo install -d -m 0755 /var/www/html
 sudo install -m 0644 /tmp/index.html /var/www/html/index.html
+if [[ -d /tmp/assets ]]; then
+  sudo install -d -m 0755 /var/www/html/assets
+  sudo find /tmp/assets -maxdepth 1 -type f -exec install -m 0644 {} /var/www/html/assets/ \;
+fi
 sudo systemctl enable nginx
 sudo systemctl restart nginx
 echo "Deployment completed."

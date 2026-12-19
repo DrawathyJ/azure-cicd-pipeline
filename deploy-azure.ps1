@@ -144,8 +144,10 @@ if (-not $connected) {
     throw "Could not establish SSH connection to Azure VM ($vmIp). Please verify security group rules and try again."
 }
 
-Write-Host "Copying web application and deployment script to VM via SCP..." -ForegroundColor Gray
+Write-Host "Copying web application, assets, and deployment script to VM via SCP..." -ForegroundColor Gray
+ssh -o StrictHostKeyChecking=accept-new -i $sshPrivKeyPath "azureuser@$vmIp" "rm -rf /tmp/assets"
 scp -o StrictHostKeyChecking=accept-new -i $sshPrivKeyPath "app/index.html" "azureuser@${vmIp}:/tmp/index.html"
+scp -r -o StrictHostKeyChecking=accept-new -i $sshPrivKeyPath "app/assets" "azureuser@${vmIp}:/tmp/assets"
 scp -o StrictHostKeyChecking=accept-new -i $sshPrivKeyPath "scripts/deploy.sh" "azureuser@${vmIp}:/tmp/deploy.sh"
 
 Write-Host "Executing deployment script on VM..." -ForegroundColor Gray

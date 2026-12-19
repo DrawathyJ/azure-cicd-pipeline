@@ -27,8 +27,8 @@ pipeline {
 
         stage('Package') {
             steps {
-                sh 'mkdir -p build && cp app/index.html build/index.html'
-                archiveArtifacts artifacts: 'build/index.html', fingerprint: true
+                sh 'rm -rf build && mkdir -p build && cp app/index.html build/index.html && cp -r app/assets build/assets'
+                archiveArtifacts artifacts: 'build/**', fingerprint: true
             }
         }
 
@@ -44,7 +44,9 @@ pipeline {
                     sh '''
                       set -eu
                       test -n "$AZURE_VM_HOST"
+                      ssh -o StrictHostKeyChecking=accept-new -i "$SSH_KEY" "$SSH_USER@$AZURE_VM_HOST" 'rm -rf /tmp/assets'
                       scp -o StrictHostKeyChecking=accept-new -i "$SSH_KEY" app/index.html "$SSH_USER@$AZURE_VM_HOST:/tmp/index.html"
+                      scp -r -o StrictHostKeyChecking=accept-new -i "$SSH_KEY" app/assets "$SSH_USER@$AZURE_VM_HOST:/tmp/assets"
                       scp -o StrictHostKeyChecking=accept-new -i "$SSH_KEY" scripts/deploy.sh "$SSH_USER@$AZURE_VM_HOST:/tmp/deploy.sh"
                       ssh -o StrictHostKeyChecking=accept-new -i "$SSH_KEY" "$SSH_USER@$AZURE_VM_HOST" 'chmod +x /tmp/deploy.sh && /tmp/deploy.sh'
                     '''
