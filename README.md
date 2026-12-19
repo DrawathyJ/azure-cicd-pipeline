@@ -1,97 +1,136 @@
-# Automated Deployment of a Web Application using CI/CD, Terraform, Azure, and Jenkins
+# Automated Azure CI/CD Pipeline
 
-## Project status
-Starter template. Review configuration and complete the setup steps before provisioning resources or enabling deployment.
+Automated infrastructure provisioning and web deployment pipeline using **Terraform**, **Jenkins**, **Microsoft Azure**, and **Nginx**.
+
+Source code lives in GitHub, Terraform defines and provisions the Azure infrastructure as code, and Jenkins validates, packages, and deploys the web application to an Ubuntu 22.04 VM running Nginx over SSH.
 
 ## Architecture
-GitHub -> Jenkins -> validate/package HTML -> SSH deployment -> Azure Linux VM running Nginx.
-Terraform provisions the Azure resource group, network, subnet, public IP, network interface, security group, and VM.
+
+```mermaid
+flowchart LR
+    Dev["GitHub Push"] --> Jenkins["Jenkins Pipeline"]
+    Jenkins --> Validate["Validate HTML"]
+    Validate --> Package["Package & Archive"]
+    Package -->|"DEPLOY_TO_AZURE=true"| Deploy["SCP / SSH Deploy"]
+    TF["Terraform (azurerm ~> 4.0)"] -.->|"Provisions"| VM["Azure Ubuntu 22.04 VM + Nginx"]
+    Deploy --> VM
+```
+
+### Infrastructure provisioned by Terraform (`terraform/main.tf`)
+- **Resource Group** (`<project>-rg`) in the configured Azure region (default: `Central India`)
+- **Virtual Network** (`10.0.0.0/16`) and **Subnet** (`10.0.1.0/24`)
+- **Standard Static Public IP** and **Network Interface**
+- **Network Security Group** allowing inbound HTTP (`80`) and CIDR-restricted SSH (`22`)
+- **Ubuntu 22.04 LTS Gen2 VM** (`Standard_B1s`) with password authentication disabled and Nginx installed and started via `cloud-init`
+
+## Repository Structure
+
+```text
+.
+├── app/
+│   ├── index.html          # Static CloudOps frontend dashboard
+│   └── assets/hero.jpg     # Hero image asset
+├── terraform/
+│   ├── main.tf             # Azure resource definitions
+│   ├── variables.tf        # Inputs with CIDR & username validation
+│   ├── outputs.tf          # resource_group_name, vm_public_ip, website_url
+│   └── .terraform.lock.hcl
+├── scripts/
+│   └── deploy.sh           # Installs index.html into /var/www/html & restarts Nginx
+├── Jenkinsfile             # 4-stage declarative Jenkins pipeline
+├── deploy-azure.ps1/.bat   # End-to-end Windows automation (Azure login -> apply -> deploy)
+├── run-pipeline.ps1/.bat   # Local pipeline simulation (HTML, artifact hash, terraform fmt/validate)
+├── start-app.ps1/.bat      # Serves app/ locally on http://localhost:3000 via Python
+└── report/project-report.md
+```
+
+## CI/CD Pipeline (`Jenkinsfile`)
+
+Configured with `timestamps()` and `disableConcurrentBuilds()`:
+
+1. **Checkout** — pulls the latest repository commit via `checkout scm`.
+2. **Validate Website** — confirms `app/index.html` exists and contains valid HTML markup.
+3. **Package** — copies `app/index.html` into `build/index.html` and archives it with build fingerprinting.
+4. **Deploy to Azure VM** — gated behind `DEPLOY_TO_AZURE == 'true'`; injects SSH credentials (`azure-vm-ssh-key`), transfers `app/index.html` and `scripts/deploy.sh` via `scp`, and executes deployment remotely over `ssh`.
+
+## Security Guardrails
+
+- **No open SSH:** `terraform/variables.tf` validates `admin_ip_cidr` and rejects `0.0.0.0/0` during `terraform validate`.
+- **Key-only access:** VM disables password authentication (`disable_password_authentication = true`) and requires an SSH public key.
+- **Input validation:** `subscription_id` must be non-empty and `admin_username` is regex-constrained.
+- **Secrets protection:** `.gitignore` excludes `terraform.tfvars`, `*.tfstate`, `*.tfplan`, `*.pem`, `*.key`, and SSH key files.
+- **Safe pipeline gating:** The deploy stage only runs when `DEPLOY_TO_AZURE` is explicitly set to `true` and credentials are configured in Jenkins.
 
 ## Prerequisites
-- Azure subscription with permission to create resources
-- Azure CLI
-- Terraform 1.5+
-- Git and GitHub
-- Jenkins with Pipeline and SSH Agent/Credentials support
-- SSH key pair
-- An Azure region and VM size available to your subscription
 
-## 1. Authenticate to Azure
-Run locally:
+- Azure subscription and [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/install-azure-cli)
+- Terraform `>= 1.5.0`
+- Git and Jenkins (Linux agent with `git`, `grep`, `ssh`, `scp` for the `sh` steps)
+- SSH key pair (RSA 4096-bit)
+
+## Quick Start
+
+### 1. Preview locally
+```powershell
+.\start-app.ps1
+# Opens http://localhost:3000 (requires Python)
+```
+
+### 2. Run local pipeline checks
+Validates `app/index.html`, packages and hashes the artifact (SHA-256), and runs `terraform fmt -check` and `terraform validate`:
+```powershell
+.\run-pipeline.ps1
+```
+
+### 3. Provision and deploy with Terraform (manual)
 ```bash
 az login
 az account show
 ```
-Copy your subscription ID from the account output. Never commit credentials or private keys.
 
-## 2. Prepare an SSH key
-On Windows, use PowerShell:
-```powershell
-ssh-keygen -t rsa -b 4096 -f $HOME\.ssh\id_rsa
-```
-If a key already exists, do not overwrite it. The public key is `id_rsa.pub`; keep `id_rsa` private.
-
-Find your public IP and set the SSH rule in `terraform.tfvars` to your public IPv4 address followed by `/32`. Do not use `0.0.0.0/0` for SSH.
-
-## 3. Configure Terraform
-From the `terraform` directory, create a local `terraform.tfvars` file (it is ignored by Git):
+Create `terraform/terraform.tfvars` (git-ignored):
 ```hcl
 subscription_id     = "YOUR-AZURE-SUBSCRIPTION-ID"
 admin_ip_cidr       = "YOUR-PUBLIC-IP/32"
-ssh_public_key_path = "C:/Users/YOUR-WINDOWS-USERNAME/.ssh/id_rsa.pub"
+ssh_public_key_path = "~/.ssh/id_rsa.pub"
 ```
-Use forward slashes in Windows paths. Confirm the VM size and region are available before applying.
-Terraform expands `~` in the default SSH key path; you can also provide an absolute path.
 
-Then run:
+Apply the infrastructure:
 ```bash
+cd terraform
 terraform init
-terraform fmt
+terraform fmt -check
 terraform validate
 terraform plan
 terraform apply
 ```
-`terraform validate` rejects an empty subscription ID and prevents SSH access from
-`0.0.0.0/0`. Review the plan and charges before approving.
-Save the `vm_public_ip` output for deployment configuration.
 
-## 4. Configure Jenkins
-Create a Pipeline job that uses this repository and its `Jenkinsfile`.
-The Jenkins agent needs `git`, `ssh`, `scp`, and a POSIX shell. The sample Jenkinsfile uses `sh`, so it is intended for a Linux-based Jenkins agent. If Jenkins runs natively on Windows, use a Linux agent or adapt the pipeline steps.
+*(On Windows, `.\deploy-azure.ps1` automates Azure login verification, SSH key generation if missing, public IP `/32` detection, `terraform.tfvars` creation, `terraform apply`, and SCP/SSH deployment.)*
 
-In Jenkins Credentials, add an SSH Username with private key credential:
-- ID: `azure-vm-ssh-key`
-- Username: the value of `admin_username` (default `azureuser`)
-- Private key: contents of your private SSH key
+### 4. Configure Jenkins
+1. Create a **Pipeline** job pointing to this repository and its `Jenkinsfile`.
+2. Add an **SSH Username with private key** credential:
+   - ID: `azure-vm-ssh-key`
+   - Username: `azureuser` (or your `admin_username`)
+   - Private key: contents of your private SSH key
+3. Set job environment variables:
+   - `AZURE_VM_HOST` = `vm_public_ip` output from Terraform
+   - `DEPLOY_TO_AZURE` = `true` (after verifying SSH access)
+4. Trigger via a secured GitHub webhook or **Poll SCM**.
 
-Configure these job environment variables:
-- `AZURE_VM_HOST`: the VM public IP
-- `DEPLOY_TO_AZURE`: set to `true` only after SSH connectivity and credentials are verified
-
-Allow outbound SSH from the Jenkins agent and ensure the VM NSG permits SSH only from the required trusted source IP. Do not expose Jenkins itself publicly without appropriate protection.
-
-## 5. Triggering builds
-Configure a GitHub webhook only if the Jenkins endpoint is securely reachable from GitHub. Otherwise configure Jenkins Poll SCM. Commit a harmless change to `app/index.html` and confirm the job runs.
-
-## 6. Verify the website
-Open the `website_url` Terraform output in a browser after deployment.
-
-## 7. Clean up
-When finished, from the same Terraform directory run:
+### 5. Tear down resources
+Avoid ongoing Azure charges after testing:
 ```bash
+cd terraform
 terraform destroy
 ```
-Review the destroy plan before confirming. Check the Azure portal for any remaining resources and charges.
 
-## 8. Local verification
-Before provisioning Azure resources, confirm that:
-- `app/index.html` opens in a browser
-- `terraform fmt -check` and `terraform validate` pass from the `terraform` directory
-- the Jenkins agent has `git`, `grep`, `mkdir`, `cp`, `scp`, and `ssh`
-- the deployment stage remains disabled until `AZURE_VM_HOST` and the Jenkins SSH credential are configured
+## Scope & Next Steps
 
-## Security and cost notes
-- Cloud resources can incur charges; check current Azure pricing and subscription limits.
-- SSH is restricted by `admin_ip_cidr`; replace the example with your own public IP `/32`.
-- Do not commit Terraform state, `terraform.tfvars`, credentials, private keys, or other secrets.
-- This is an educational HTTP demo, not a production-hardened deployment.
+This repository serves an HTTP static frontend (`app/index.html`, a CloudOps dashboard UI) to demonstrate end-to-end IaC and CI/CD automation rather than a production-hardened application.
+
+- [ ] Copy `app/assets/` alongside `app/index.html` in `Jenkinsfile`, `deploy-azure.ps1`, and `scripts/deploy.sh` so `assets/hero.jpg` is deployed to Nginx
+- [ ] Add HTTPS/TLS termination (e.g., Let's Encrypt / reverse proxy) and remove public HTTP exposure where unnecessary
+- [ ] Store Terraform state in a remote backend (Azure Storage) instead of local state
+- [ ] Move the hardcoded example IP out of the summary output in `run-pipeline.ps1`
+- [ ] Containerize the app with Docker for portable deployments beyond a single VM
